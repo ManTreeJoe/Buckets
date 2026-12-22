@@ -1,0 +1,63 @@
+* {
+    -webkit-user-select: none;
+    -webkit-user-drag: none;
+    cursor: default;
+}
+
+:root {
+    color-scheme: light dark;
+
+    --spacing: 20px;
+}
+
+html {
+    height: 100%;
+}
+
+body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+
+    gap: var(--spacing);
+    margin: 0 calc(var(--spacing) * 2);
+    height: 100%;
+
+    font: -apple-system-short-body;
+    text-align: center;
+}
+
+body:not(.platform-mac, .platform-ios) :is(.platform-mac, .platform-ios) {
+    display: none;
+}
+
+body.platform-ios .platform-mac {
+    display: none;
+}
+
+body.platform-mac .platform-ios {
+    display: none;
+}
+
+body.platform-ios .platform-mac {
+    display: none;
+}
+
+body:not(.state-on, .state-off) :is(.state-on, .state-off) {
+    display: none;
+}
+
+body.state-on :is(.state-off, .state-unknown) {
+    display: none;
+}
+
+body.state-off :is(.state-on, .state-unknown) {
+    display: none;
+}
+
+button {
+    font-size: 1em;
+}
+
+body{background:#e8e8dc;color:#20261f;font:15px/1.5 ui-monospace,Menlo,monospace;max-width:500px;margin:auto;padding:28px;box-sizing:border-box;overflow:auto}h1{font:900 30px system-ui;margin:0}p{margin:0}button{background:#358e57;color:#fff;border:2px solid #20261f;border-radius:7px;box-shadow:inset 0 2px #84bd91,0 4px #20261f;padding:12px 18px;font:700 14px ui-monospace,monospace;cursor:pointer}button:active{transform:translateY(3px);box-shadow:inset 0 2px #1a1f1a,0 1px #20261f}img{image-rendering:pixelated}small{color:#65695e}@media(prefers-color-scheme:dark){body{background:#20261f;color:#efefdf}small{color:#bdc4b5}}

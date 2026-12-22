@@ -1,0 +1,22 @@
+node_modules/
+dist/
+.DS_Store
+*.xcuserstate
+xcuserdata/
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.mobileprovision
+*.ipa
+*.xcarchive/
+*.xcresult/
+*.log
+iOS/build*/
+iOS/release/
+extensions/build*/
+extensions/packages/
+extensions/screenshots/
+# Separate FileTub app in this workspace, not part of Buckets.
+filetub/

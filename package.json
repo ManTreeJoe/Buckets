@@ -1,0 +1,15 @@
+{
+  "name": "buckets-demo",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "extensions:build": "node extensions/scripts/build.mjs",
+    "extensions:test": "node --test extensions/tests/*.test.mjs",
+    "extensions:preview": "node extensions/scripts/preview.mjs"
+  },
+  "devDependencies": {
+    "vite": "^7.1.0"
+  }
+}

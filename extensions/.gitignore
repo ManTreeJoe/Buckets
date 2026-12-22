@@ -1,0 +1,4 @@
+build-safari/
+build-safari-ios/
+packages/
+safari/**/xcuserdata/

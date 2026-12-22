@@ -1,0 +1,6 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {parameters,Pendulum,recursiveCount} from '../src/motion.mjs';
+test('ordinary collections remain light; full buckets swing more slowly',()=>{const a=parameters('same',0),b=parameters('same',10),c=parameters('same',100);assert(b.mass<1.3);assert(c.mass>5);assert(Math.sqrt(c.stiffness/c.mass)<Math.sqrt(a.stiffness/a.mass)*.5);assert(c.strength<a.strength);});
+test('stable identities produce independent motion',()=>{assert.deepEqual(parameters('ABC',20),parameters('abc',20));assert.notDeepEqual(parameters('first',20),parameters('second',20));});
+test('momentum continues, crosses rest position, and settles after release',()=>{const p=parameters('first',10),s=new Pendulum();s.jostle(70,p);let crossed=false,wasPositive=false;for(let i=0;i<1800;i++){s.advance(1/60,p);if(i===5)assert(Math.abs(s.angle)>.1);if(s.angle>0)wasPositive=true;if(wasPositive&&s.angle<0)crossed=true;assert(Number.isFinite(s.angle));assert(Math.abs(s.angle)<=28);}assert(crossed);assert(s.resting);assert.equal(s.angle,0);});
+test('nested link counts contribute to parent weight',()=>{const data={buckets:[{id:'a'},{id:'b',parentID:'a'},{id:'c'}],links:[{bucketID:'a'},{bucketID:'b'},{bucketID:'c'},{bucketID:null}]};assert.equal(recursiveCount(data,'a'),2);assert.equal(recursiveCount(data,'b'),1);});
