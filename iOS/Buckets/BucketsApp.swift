@@ -69,6 +69,10 @@ import LinkPresentation
     var undoData: LibraryData?
     var moveNotice: String?
     var recentBuckets: [UUID] = (UserDefaults.standard.stringArray(forKey: "recentDropBuckets") ?? []).compactMap(UUID.init(uuidString:))
+    func rememberDestination(_ id: UUID?) {
+        UserDefaults(suiteName: SharedStore.group)?.set(id?.uuidString, forKey: "lastShareBucket")
+        if let id { recentBuckets.removeAll { $0 == id }; recentBuckets.insert(id, at: 0); recentBuckets = Array(recentBuckets.prefix(6)); UserDefaults.standard.set(recentBuckets.map(\.uuidString), forKey: "recentDropBuckets") }
+    }
     func beginMove() { undoData = data; moveNotice = nil }
     func finishMove(into id: UUID? = nil) {
         moveNotice = "Moved"
@@ -482,7 +486,7 @@ struct LibraryView: View {
     @State private var exportDocument = LibraryBackupDocument()
     @State private var pendingImport: LibraryData?
     @State private var backupNotice: String?
-    @State private var filter = "All links"
+    @State private var filter = "Home"
     @State private var activeTab = "Library"
     @State private var selectedBucket: UUID?
     @State private var search = ""
@@ -513,13 +517,16 @@ struct LibraryView: View {
     @State private var swingGeneration = 0
     var p: Palette { Palette(look: .retro) }
     var accentColor: Color { accent == 0 ? (p.look == .modern ? Color(white: 0.78) : p.bucketColor(0)) : accent == 1 ? Color(red: 0.56, green: 0.62, blue: 0.39) : Palette.colors[3] }
+    private var isHome: Bool { activeTab == "Library" && selectedBucket == nil && filter == "Home" && !showArchived }
     var links: [SavedLink] {
         let result = library.data.links.filter { link in
             (selectedBucket == nil || link.bucketID == selectedBucket) && (showArchived ? library.data.isArchived(link.bucketID) : !library.data.isArchived(link.bucketID)) && (filter != "The Spill" || link.bucketID == nil) && (filter != "Favorites" || link.favorite) && (search.isEmpty || [link.title, link.url, link.note, link.tags, library.bucket(link.bucketID)?.name ?? ""].joined(separator: " ").localizedCaseInsensitiveContains(search))
         }
+        if isHome { return Array(result.sorted { $0.createdAt > $1.createdAt }.prefix(5)) }
         return sortAZ ? result.sorted { $0.title.localizedCompare($1.title) == .orderedAscending } : result
     }
     private func moveLinkAccessibly(_ link: SavedLink, offset: Int) {
+        if isHome { filter = "All links" }
         sortAZ = false
         let visible = links
         guard let index = visible.firstIndex(where: { $0.id == link.id }), visible.indices.contains(index + offset) else { return }
@@ -532,7 +539,7 @@ struct LibraryView: View {
         activeTab = tab
         selectedBucket = nil
         search = ""
-        filter = tab == "The Spill" ? "The Spill" : "All links"
+        filter = tab == "The Spill" ? "The Spill" : tab == "Library" ? "Home" : "All links"
         if tab == "Search" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { if activeTab == "Search" { searchFocused = true } } }
     }
     private var selectionBar: some View {
@@ -555,19 +562,25 @@ struct LibraryView: View {
         let targets = ids.reduce(into: [Bucket]()) { result, id in
             if result.count < 6, !result.contains(where: { $0.id == id }), let bucket = library.bucket(id), !library.data.isArchived(id), draggedBucketID.map({ !library.data.descendants(of: $0).contains(id) }) ?? true { result.append(bucket) }
         }
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack { Text("Quick drop"); Spacer(); Button("Done") { draggedBucketID = nil; draggedLinkID = nil } }.font(.system(.caption, design: .monospaced, weight: .bold))
+        return HStack(spacing: 8) {
+            Image(systemName: draggedBucketID == nil ? "tray.and.arrow.down" : "folder.badge.plus").font(.system(size: 20)).frame(width: 30)
+                .accessibilityLabel(draggedBucketID == nil ? "Move link into a bucket" : "Nest bucket inside a bucket")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(targets) { bucket in
-                        VStack(spacing: 4) { PailView(color: p.bucketColor(bucket), ink: p.ink).frame(width: 25, height: 31); Text(bucket.name).lineLimit(1) }
-                            .font(.system(.caption2, design: .monospaced)).frame(width: 95).padding(9).background(p.paper)
+                        VStack(spacing: 3) {
+                            PailView(color: p.bucketColor(bucket), ink: p.ink).frame(width: 16, height: 20)
+                            Text(bucket.name).lineLimit(1)
+                        }.font(.system(.caption2, design: .monospaced)).frame(width: 90, height: 48).background(p.paper, in: RoundedRectangle(cornerRadius: 5))
                             .modifier(BucketDropTarget(bucket: bucket, library: library, draggedBucket: $draggedBucketID, draggedLink: $draggedLinkID, alwaysInside: true))
                     }
                 }
             }
-        }.padding(12).background(p.background).overlay(RoundedRectangle(cornerRadius: 6).stroke(p.edge)).padding(.horizontal, 14)
+        }.padding(.horizontal, 10).frame(height: 61).background(p.background, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.edge, lineWidth: 1.5)).padding(.horizontal, 14).padding(.bottom, 2)
+            .accessibilityElement(children: .contain).accessibilityIdentifier("quickDropTray")
     }
+
     private var bottomBar: some View {
         HStack(alignment: .center, spacing: 0) {
             tabButton("Library", symbol: "square.stack")
@@ -609,7 +622,7 @@ struct LibraryView: View {
                                     }.frame(maxWidth: .infinity).padding(.top, 24).padding(.bottom, 16)
                                         .background(RoundedRectangle(cornerRadius: 10).fill(selectedBucket == bucket.id ? p.paper.opacity(0.7) : .clear))
                                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(selectedBucket == bucket.id ? p.border : .clear, lineWidth: 1))
-                                }.buttonStyle(UtilityPressStyle()).containerRelativeFrame(.horizontal, count: dynamicTypeSize.isAccessibilitySize ? 1 : 2, spacing: 12).contextMenu { bucketActions(bucket) }
+                                }.buttonStyle(UtilityPressStyle()).containerRelativeFrame(.horizontal, count: dynamicTypeSize.isAccessibilitySize ? 1 : 2, spacing: 12)
                                     .overlay(NativeDragSource(begin: { bucketDrag(bucket) }, end: endDragging, tap: { selectedBucket = bucket.id; filter = "All links" }))
                                     .modifier(BucketDropTarget(bucket: bucket, library: library, draggedBucket: $draggedBucketID, draggedLink: $draggedLinkID))
                                     .accessibilityAction(named: "Move earlier") { moveBucketAccessibly(bucket, offset: -1) }
@@ -637,7 +650,7 @@ struct LibraryView: View {
                         SwingingPail(bucket: bucket, palette: p, driveAngle: swingAngle, itemCount: library.data.totalLinks(in: bucket.id), vertical: true)
                         BucketCaption(bucket: bucket, count: library.data.totalLinks(in: bucket.id), p: p)
                     }.frame(maxWidth: .infinity).padding(.vertical, 12).contentShape(Rectangle())
-                }.buttonStyle(UtilityPressStyle()).accessibilityLabel("Open \(bucket.name)").contextMenu { bucketActions(bucket) }
+                }.buttonStyle(UtilityPressStyle()).accessibilityLabel("Open \(bucket.name)")
                     .overlay(NativeDragSource(begin: { bucketDrag(bucket) }, end: endDragging, tap: { selectedBucket = bucket.id; filter = "All links" }))
                     .modifier(BucketDropTarget(bucket: bucket, library: library, draggedBucket: $draggedBucketID, draggedLink: $draggedLinkID))
                     .overlay(alignment: .topTrailing) { bucketOptions(bucket) }
@@ -742,7 +755,7 @@ struct LibraryView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(selectedBucket.flatMap { library.bucket($0)?.name } ?? (showArchived ? "Lidded buckets" : filter == "All buckets" ? "All buckets" : filter == "The Spill" ? "The Spill" : filter == "Favorites" ? "Favorites" : activeTab == "Search" ? "Search" : "Library"))
                         .font(.system(.title2, design: .monospaced, weight: .bold)).accessibilityAddTraits(.isHeader)
-                    if filter != "All buckets" {
+                    if filter != "All buckets" && !isHome {
                         let count = selectedBucket.map { library.data.totalLinks(in: $0) } ?? links.count
                         Text("\(count) \(count == 1 ? "link" : "links")").font(.system(.caption, design: .monospaced)).foregroundStyle(p.ink.opacity(0.6))
                     }
@@ -750,11 +763,11 @@ struct LibraryView: View {
                 Spacer()
                 if isSelecting { Button("Done") { isSelecting = false; selectedLinks = [] }.font(.system(.caption, design: .monospaced, weight: .bold)) }
                 Menu {
-                    if !links.isEmpty && filter != "All buckets" { Button("Select links", systemImage: "checkmark.circle") { isSelecting = true; selectedLinks = [] } }
+                    if !links.isEmpty && filter != "All buckets" && !isHome { Button("Select links", systemImage: "checkmark.circle") { isSelecting = true; selectedLinks = [] } }
                     if let bucket = library.bucket(selectedBucket) { bucketActions(bucket) }
                     if activeTab != "The Spill" {
                         if selectedBucket == nil {
-                            if activeTab == "Library" { Button("All buckets", systemImage: "square.stack") { filter = "All buckets" } }
+                            if activeTab == "Library" { Button("Home", systemImage: "house") { filter = "Home" }; Button("All buckets", systemImage: "square.stack") { filter = "All buckets" } }
                             Button("All links", systemImage: "link") { filter = "All links" }
                         }
                         Button(filter == "Favorites" ? "Show all links" : "Favorites only", systemImage: "star") { filter = filter == "Favorites" ? "All links" : "Favorites" }
@@ -789,7 +802,7 @@ struct LibraryView: View {
     }
     private var libraryScrollContent: some View {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 14) {
                     if !hasSavedFirstItem && library.data.buckets.isEmpty && library.data.links.isEmpty && activeTab == "Library" {
                         Text("Tap + to save a link or create a bucket.").font(.system(.subheadline, design: .monospaced)).foregroundStyle(p.ink.opacity(0.7))
                     }
@@ -799,9 +812,21 @@ struct LibraryView: View {
                     if activeTab == "Settings" {
                         settingsContent
                     } else {
-                    contentHeader
-                    if activeTab == "Library" && !showArchived && filter != "All buckets" && selectedBucket == nil {
-                    bucketRail
+                    if !isHome { contentHeader }
+                    if isHome {
+                        HStack {
+                            Text("Buckets").font(.system(.headline, design: .monospaced))
+                            Spacer()
+                            Button("View all") { filter = "All buckets" }.font(.system(.caption, design: .monospaced, weight: .bold)).frame(minHeight: 44)
+                        }
+                        bucketRail
+                        if !links.isEmpty {
+                            HStack {
+                                Text("Recent links").font(.system(.headline, design: .monospaced))
+                                Spacer()
+                                Button("All links") { filter = "All links" }.font(.system(.caption, design: .monospaced, weight: .bold)).frame(minHeight: 44)
+                            }
+                        }
                     }
                     if activeTab == "Search" {
                     HStack { Image(systemName: "magnifyingglass"); TextField("Search links, notes, tags…", text: $search).focused($searchFocused).submitLabel(.search).onSubmit { searchFocused = false }.font(.subheadline).autocorrectionDisabled(); if !search.isEmpty { Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("Clear search") } }.padding(13).background(p.paper).clipShape(RoundedRectangle(cornerRadius: p.radius)).overlay(RoundedRectangle(cornerRadius: p.radius).stroke(searchFocused ? p.ink : p.border.opacity(0.4), lineWidth: searchFocused ? 1.5 : 1))
@@ -818,7 +843,7 @@ struct LibraryView: View {
                     if activeTab == "Library" && filter == "All buckets" {
                         bucketGrid
                     } else {
-                    LazyVStack(spacing: 17) {
+                    LazyVStack(spacing: 12) {
                         ForEach(links) { link in
                             VStack(alignment: .leading, spacing: 0) {
                                 HStack(alignment: .top, spacing: 6) {
@@ -827,7 +852,7 @@ struct LibraryView: View {
                                             .accessibilityLabel("\(selectedLinks.contains(link.id) ? "Deselect" : "Select") \(link.title)")
                                     }
                                     Button { openLink(link) } label: {
-                                        HStack(alignment: .top, spacing: 14) {
+                                        HStack(alignment: .top, spacing: 10) {
                                             LinkThumbnail(link: link, color: p.bucketColor(library.bucket(link.bucketID)))
                                             VStack(alignment: .leading, spacing: 6) {
                                                 Text(URL(string: link.url)?.host()?.replacingOccurrences(of: "www.", with: "") ?? "Link").font(.caption2).opacity(0.6)
@@ -835,7 +860,7 @@ struct LibraryView: View {
                                                 if !link.note.isEmpty { Text(link.note).font(.caption).foregroundStyle(p.ink.opacity(0.65)).lineLimit(2).multilineTextAlignment(.leading) }
                                                 else if let summary = link.previewDescription { Text(summary).font(.caption).foregroundStyle(p.ink.opacity(0.65)).lineLimit(2).multilineTextAlignment(.leading) }
                                             }.frame(maxWidth: .infinity, alignment: .leading)
-                                        }.padding(.vertical, 16).padding(.leading, 16).contentShape(Rectangle())
+                                        }.padding(.vertical, 12).padding(.leading, 12).contentShape(Rectangle())
                                     }.buttonStyle(UtilityPressStyle()).accessibilityLabel("\(isSelecting ? "Select" : "Open") \(link.title)").accessibilityHint(link.note.isEmpty ? (link.previewDescription ?? "") : link.note)
                                     .overlay { if !isSelecting { NativeDragSource(begin: { linkDrag(link) }, end: endDragging, tap: { openLink(link) }) } }
                                     if !isSelecting {
@@ -859,14 +884,14 @@ struct LibraryView: View {
                             }.modifier(WindowStyle(p: p, color: p.paper))
                             .overlay(RoundedRectangle(cornerRadius: p.radius).stroke(isSelecting && selectedLinks.contains(link.id) ? p.bucketColor(0) : .clear, lineWidth: 3))
                             .task(id: link.url) { await library.refreshPreview(link.id) }
-                            .onDrop(of: [UTType.text.identifier], delegate: LinkReorderDrop(link: link, library: library, draggedID: $draggedLinkID))
+                            .onDrop(of: [UTType.text.identifier], delegate: LinkReorderDrop(link: link, library: library, draggedID: $draggedLinkID, allowsReorder: !isHome))
                             .accessibilityAction(named: "Move earlier") { moveLinkAccessibly(link, offset: -1) }
                             .accessibilityAction(named: "Move later") { moveLinkAccessibly(link, offset: 1) }
                         }
                     }.padding(.trailing, 4)
                     }
                     }
-                }.padding(20)
+                }.padding(.horizontal, 12).padding(.vertical, 10)
             }.modifier(BucketScrollObserver(vertical: true) { delta in
                 guard activeTab == "Library", filter == "All buckets" || selectedBucket != nil, !reduceMotion else { return }
                 swingAngle = max(-28, min(28, Double(delta) * 2.5)); settleSwing()
@@ -881,15 +906,14 @@ struct LibraryView: View {
                     PailView(color: Palette.colors[0], ink: p.ink, retro: true).frame(width: 27, height: 30)
                     Text("BUCKETS").font(.system(size: 23, weight: .black, design: .monospaced)).tracking(-1)
                     Spacer()
-                }.foregroundStyle(p.ink).padding(.horizontal, 20).padding(.vertical, 12).background(p.background).overlay(alignment: .bottom) { Rectangle().fill(p.edge).frame(height: 1) }
+                }.foregroundStyle(p.ink).padding(.horizontal, 14).padding(.vertical, 8).background(p.background).overlay(alignment: .bottom) { Rectangle().fill(p.edge).frame(height: 1) }
             }
             .safeAreaInset(edge: .bottom, spacing: 8) {
                 VStack(spacing: 10) {
                     if isSelecting { selectionBar }
-                    bottomBar
+                    if draggedBucketID != nil || draggedLinkID != nil { quickDropTray } else { bottomBar }
                 }
             }
-            .overlay(alignment: .bottom) { if draggedBucketID != nil || draggedLinkID != nil { quickDropTray.padding(.bottom, 76) } }
             .task { library.importSharedLinks(); if !library.data.buckets.isEmpty || !library.data.links.isEmpty { hasSavedFirstItem = true } }
             .onChange(of: library.data.links.count) { _, count in if count > 0 { hasSavedFirstItem = true } }
             .onChange(of: library.data.buckets.count) { _, count in if count > 0 { hasSavedFirstItem = true } }
@@ -921,7 +945,7 @@ struct LibraryView: View {
                 }.background(p.background).presentationDetents([.medium, .large])
             }
             .confirmationDialog("Delete \(selectedLinks.count) links?", isPresented: $confirmBulkDelete, titleVisibility: .visible) { Button("Delete selected links", role: .destructive) { library.deleteLinks(selectedLinks); selectedLinks = []; isSelecting = false } }
-            .sheet(isPresented: $showAdd) { LinkEditor(library: library, existing: nil, p: p, initialBucket: selectedBucket) }
+            .sheet(isPresented: $showAdd) { LinkEditor(library: library, existing: nil, p: p, initialBucket: selectedBucket, useLastDestination: activeTab != "The Spill") }
             .sheet(item: $editing) { LinkEditor(library: library, existing: $0, p: p, initialBucket: nil) }
             .sheet(item: $watching) { VideoWatchView(link: $0, palette: p) }
             .sheet(isPresented: $showBucket) { BucketEditor(library: library, p: p, initialParent: selectedBucket) }
@@ -985,15 +1009,52 @@ struct NativeDragSource: UIViewRepresentable {
         view.isAccessibilityElement = false
         return view
     }
+    static func dismantleUIView(_ view: UIView, coordinator: Coordinator) { coordinator.cancel() }
     func updateUIView(_ view: UIView, context: Context) { context.coordinator.source = self }
     final class Coordinator: NSObject, UIDragInteractionDelegate {
         var source: NativeDragSource
+        private weak var activeSession: (any UIDragSession)?
+        private weak var sourceView: UIView?
+        private var edgeScroll: CADisplayLink?
         init(_ source: NativeDragSource) { self.source = source }
         @objc func tapped() { source.tap() }
         func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: UIDragSession) -> [UIDragItem] { [UIDragItem(itemProvider: source.begin())] }
         func dragInteraction(_ interaction: UIDragInteraction, sessionAllowsMoveOperation session: UIDragSession) -> Bool { true }
         func dragInteraction(_ interaction: UIDragInteraction, sessionIsRestrictedToDraggingApplication session: UIDragSession) -> Bool { true }
-        func dragInteraction(_ interaction: UIDragInteraction, session: UIDragSession, didEndWith operation: UIDropOperation) { source.end() }
+        func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: UIDragSession) {
+            activeSession = session; sourceView = interaction.view
+            let clock = CADisplayLink(target: self, selector: #selector(scrollAtEdge(_:)))
+            clock.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+            clock.add(to: .main, forMode: .common); edgeScroll = clock
+        }
+        @objc private func scrollAtEdge(_ clock: CADisplayLink) {
+            guard let session = activeSession, let window = sourceView?.window else { stopEdgeScroll(); return }
+            let point = session.location(in: window)
+            var ancestor = sourceView?.superview
+            while let view = ancestor {
+                defer { ancestor = view.superview }
+                guard let scroll = view as? UIScrollView, scroll.isScrollEnabled else { continue }
+                let rect = scroll.convert(scroll.bounds, to: window).intersection(window.bounds)
+                guard !rect.isNull, rect.insetBy(dx: -16, dy: -16).contains(point) else { continue }
+                func velocity(_ position: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+                    let edge: CGFloat = min(48, (high - low) / 4)
+                    if position < low + edge { return -min(1, max(0, (low + edge - position) / edge)) }
+                    if position > high - edge { return min(1, max(0, (position - high + edge) / edge)) }
+                    return 0
+                }
+                let inset = scroll.adjustedContentInset
+                let minX = -inset.left, minY = -inset.top
+                let maxX = max(minX, scroll.contentSize.width - scroll.bounds.width + inset.right)
+                let maxY = max(minY, scroll.contentSize.height - scroll.bounds.height + inset.bottom)
+                let step = CGFloat(clock.targetTimestamp - clock.timestamp) * 320
+                let x = scroll.contentSize.width > scroll.bounds.width ? velocity(point.x, rect.minX, rect.maxX) * step : 0
+                let y = scroll.contentSize.height > scroll.bounds.height ? velocity(point.y, rect.minY, rect.maxY) * step : 0
+                if x != 0 || y != 0 { scroll.setContentOffset(CGPoint(x: min(maxX, max(minX, scroll.contentOffset.x + x)), y: min(maxY, max(minY, scroll.contentOffset.y + y))), animated: false) }
+            }
+        }
+        func cancel() { stopEdgeScroll() }
+        private func stopEdgeScroll() { edgeScroll?.invalidate(); edgeScroll = nil; activeSession = nil; sourceView = nil }
+        func dragInteraction(_ interaction: UIDragInteraction, session: UIDragSession, didEndWith operation: UIDropOperation) { stopEdgeScroll(); source.end() }
         func dragInteraction(_ interaction: UIDragInteraction, previewForLifting item: UIDragItem, session: UIDragSession) -> UITargetedDragPreview? {
             guard let view = interaction.view, let window = view.window else { return nil }
             let rect = view.convert(view.bounds, to: window)
@@ -1023,9 +1084,9 @@ struct BucketDropTarget: ViewModifier {
             Color.clear.onAppear { size = geometry.size }.onChange(of: geometry.size) { _, value in size = value }
         })
         .overlay {
-            if droppingInside {
+            if droppingInside || reordered {
                 RoundedRectangle(cornerRadius: 6).stroke(Color.green, lineWidth: 3)
-                    .overlay(alignment: .bottom) { Text("DROP INSIDE").font(.system(.caption2, design: .monospaced, weight: .black)).padding(5).background(RetroSheetTheme().paper).clipShape(RoundedRectangle(cornerRadius: 3)) }
+                    .overlay(alignment: .bottom) { Text(droppingInside ? "DROP INSIDE" : "REORDER").font(.system(.caption2, design: .monospaced, weight: .black)).padding(5).background(RetroSheetTheme().paper).clipShape(RoundedRectangle(cornerRadius: 3)) }
                     .allowsHitTesting(false)
             }
         }
@@ -1047,6 +1108,9 @@ struct BucketDestinationDrop: DropDelegate {
         guard info.hasItemsConforming(to: [UTType.text.identifier]) else { return false }
         if isLink(info) { return library.data.links.contains { $0.id == draggedLink } }
         guard let id = draggedBucket, let source = library.data.buckets.first(where: { $0.id == id }) else { return false }
+        if id == bucket.id {
+            guard !alwaysInside, let previous = library.undoData, previous.buckets.map(\.id) != library.data.buckets.map(\.id) else { return false }
+        }
         if alwaysInside { return !library.data.descendants(of: id).contains(bucket.id) }
         return source.parentID == bucket.parentID
     }
@@ -1086,8 +1150,14 @@ struct LinkReorderDrop: DropDelegate {
     let link: SavedLink
     let library: Library
     @Binding var draggedID: UUID?
+    var allowsReorder = true
     func validateDrop(info: DropInfo) -> Bool {
-        guard let id = draggedID, let source = library.data.links.first(where: { $0.id == id }) else { return false }
+        guard allowsReorder, let id = draggedID, library.data.links.contains(where: { $0.id == id }) else { return false }
+        // Reordering moves the lifted item's placeholder beneath the pointer.
+        // Accept that final landing only if the order actually changed.
+        if id == link.id {
+            guard let previous = library.undoData, previous.links.map(\.id) != library.data.links.map(\.id) else { return false }
+        }
         return info.hasItemsConforming(to: [UTType.text.identifier])
     }
     func dropEntered(info: DropInfo) {
@@ -1095,7 +1165,7 @@ struct LinkReorderDrop: DropDelegate {
         withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.18)) { library.data.moveLink(id, to: link.id) }
         UISelectionFeedbackGenerator().selectionChanged()
     }
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: validateDrop(info: info) ? .move : .forbidden) }
     func performDrop(info: DropInfo) -> Bool { let valid = validateDrop(info: info); if valid { library.finishMove() }; draggedID = nil; return valid }
 }
 struct LinkEditor: View {
@@ -1113,9 +1183,9 @@ struct LinkEditor: View {
     @State private var error: String?
     @State private var confirmDelete = false
     @State private var duplicate: SavedLink?
-    init(library: Library, existing: SavedLink?, p: Palette, initialBucket: UUID?) {
+    init(library: Library, existing: SavedLink?, p: Palette, initialBucket: UUID?, useLastDestination: Bool = true) {
         self.library = library; self.existing = existing; self.p = p
-        _url = State(initialValue: existing?.url ?? ""); _title = State(initialValue: existing?.title ?? ""); _note = State(initialValue: existing?.note ?? ""); _tags = State(initialValue: existing?.tags ?? ""); _bucketID = State(initialValue: existing?.bucketID ?? initialBucket)
+        _url = State(initialValue: existing?.url ?? ""); _title = State(initialValue: existing?.title ?? ""); _note = State(initialValue: existing?.note ?? ""); _tags = State(initialValue: existing?.tags ?? ""); _bucketID = State(initialValue: existing != nil ? existing?.bucketID : initialBucket ?? (useLastDestination ? UserDefaults(suiteName: SharedStore.group)?.string(forKey: "lastShareBucket").flatMap(UUID.init(uuidString:)).flatMap { id in library.data.isArchived(id) ? nil : library.bucket(id)?.id } : nil))
     }
     var body: some View {
         NavigationStack {
@@ -1128,12 +1198,20 @@ struct LinkEditor: View {
                     }
                     RetroSheetPanel(title: "Drop it in") {
                         RetroBucketPicker(buckets: library.data.buckets.filter { !library.data.isArchived($0.id) }, selection: $bucketID)
+                        if existing == nil && !library.recentBuckets.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(library.recentBuckets.compactMap { library.bucket($0) }.filter { !library.data.isArchived($0.id) }.prefix(4)) { bucket in
+                                        Button { bucketID = bucket.id } label: { Label(bucket.name, systemImage: bucketID == bucket.id ? "checkmark" : "folder").lineLimit(1).padding(10).background(p.background, in: RoundedRectangle(cornerRadius: 5)).overlay(RoundedRectangle(cornerRadius: 5).stroke(p.edge, lineWidth: bucketID == bucket.id ? 2 : 1)) }.buttonStyle(.plain).accessibilityLabel("Save in \(bucket.name)")
+                                    }
+                                }
+                            }.accessibilityLabel("Recent destinations")
+                        }
                         Divider()
                         TextField("Tags, separated by commas", text: $tags)
                     }
-                    RetroSheetPanel(title: "Notes") { TextField("Add a note…", text: $note, axis: .vertical).lineLimit(3...6) }
+                    RetroSheetPanel(title: "Notes") { TextField("Add a note…", text: $note, axis: .vertical).lineLimit(3...6).accessibilityIdentifier("linkNote") }
                     if let error { Text(error).font(.system(.caption, design: .monospaced)).foregroundStyle(.red) }
-                    Button { saveLink() } label: { Label(existing == nil ? "Save link" : "Save changes", systemImage: "plus") }.buttonStyle(RetroSheetSaveStyle())
                     if let existing {
                         Button(refreshing ? "Refreshing…" : "Refresh preview") {
                             refreshing = true; previewStatus = nil
@@ -1151,6 +1229,7 @@ struct LinkEditor: View {
             }.scrollDismissesKeyboard(.interactively).background(p.background)
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) { RetroSheetHeader(title: existing == nil ? "Save link" : "Edit link") { dismiss() } }
+            .safeAreaInset(edge: .bottom, spacing: 0) { Button { saveLink() } label: { Label(existing == nil ? "Save link" : "Save changes", systemImage: "plus") }.buttonStyle(RetroSheetSaveStyle()).padding(14).background(p.background) }
             .alert("Already in Buckets", isPresented: Binding(get: { duplicate != nil }, set: { if !$0 { duplicate = nil } })) {
                 Button("Keep both") { duplicate = nil; saveLink(allowDuplicate: true) }
                 Button("Cancel", role: .cancel) { duplicate = nil }
@@ -1169,6 +1248,7 @@ struct LinkEditor: View {
         if link.url != parsed.absoluteString { link.previewFetchedAt = nil; link.previewImage = nil; link.previewDescription = nil; link.previewTitle = nil }
         link.url = parsed.absoluteString; link.title = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? host : title.trimmingCharacters(in: .whitespacesAndNewlines); link.note = note; link.tags = tags; link.bucketID = bucketID
         if let idx = library.data.links.firstIndex(where: { $0.id == link.id }) { library.data.links[idx] = link } else { library.data.links.insert(link, at: 0) }
+        library.rememberDestination(bucketID)
         let id = link.id; Task { await library.refreshPreview(id) }
         dismiss()
     }

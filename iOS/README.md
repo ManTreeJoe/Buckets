@@ -63,3 +63,15 @@ Build 7 (1.0.0) is uploaded, processed and attached to the App Store draft; it h
 Visible bucket options support deletion into persistent Settings > Trash. Share Sheet can create nested buckets, select them immediately and save an optional note with the link in one atomic capture. Native UI tests verified both create/delete/restore and Safari sharing through to import into the app. The share extension includes its own required-reason privacy manifest.
 
 The device-local change journal and tested SQL foundation do not enable cloud sync. Supabase setup remains deferred. Public app/support/privacy pages are prepared in /Users/tree-3/Documents/personal-site-app-pages on codex/app-pages; not deployed.
+
+## Home, saving and drag refinements
+
+Home shows the root-bucket rail and the five newest unarchived links, sorted by save date. **View all** opens the bucket grid; **All links** opens the complete library in saved order. Recent links keep chronological order, so manual link reordering is available in All links and bucket lists. A Recent link can still be dragged into a bucket.
+
+The content uses 12pt side margins and a compact brand header while respecting system safe areas and the fixed bottom bar. Saving remembers the last valid destination shared with the Share Sheet, prioritizes the current open bucket, offers recent destination shortcuts and pins Save above the keyboard. Cancelling a duplicate warning leaves the editor draft intact.
+
+Bucket tiles use long press for dragging, with visible options menus for edit/delete. Sibling targets show REORDER; the Quick drop tray temporarily occupies the bottom bar’s existing space for nesting or moving links, keeping list drop targets uncovered. Its targets show DROP INSIDE. Holding a drag near a scroll edge scrolls the enclosing list/rail, and its timer stops when the drag ends or the source disappears. These source refinements are newer than the currently uploaded App Store build 7.
+
+For repeatable organization UI checks, install the app on a disposable simulator named **Buckets Refinement Checks**, then run `python3 iOS/UITests/seed-simulator.py <SIMULATOR_UDID>`. The script refuses other simulator names and seeds two buckets/seven synthetic links. Use that fixture for reorder/Undo, nesting, drag cancellation, link drops, Home/save destinations, and edge-scroll tests. The fresh-launch-hint test instead needs an empty installation. Reseed before a complete run so a failed drag cannot contaminate later expectations.
+
+Validated December 22, 2026: seven native UI checks passed together from a clean fixture (bucket reorder/Undo, Quick drop nesting/Undo, cancellation cleanup, Home/save/duplicate draft/The Spill destination, link-to-bucket move/Undo, link reorder/Undo, and bottom-edge drag scrolling). Swift model checks and all 15 browser-extension tests passed. The full-screen Home layout was visually checked in the iPhone 17 Pro simulator. Physical-phone testing of these newest refinements remains separate.
